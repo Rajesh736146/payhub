@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import razorpay from "@/lib/razorpay";
 import { createPayment } from "@/lib/payment";
+import { getApplication } from "@/lib/application";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,10 +16,22 @@ export async function POST(req: NextRequest) {
       customer_name,
       customer_email,
       customer_phone,
-      success_url,
-      failure_url,
       metadata = {},
     } = body;
+
+    const application = await getApplication(application_name);
+
+    if (!application) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Application not found",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
 
     if (!application_name || !product_name || !amount) {
       return NextResponse.json(
@@ -60,8 +73,8 @@ export async function POST(req: NextRequest) {
       customer_name: customer_name ?? null,
       customer_email: customer_email ?? null,
       customer_phone: customer_phone ?? null,
-      success_url: success_url ?? `${process.env.NEXT_PUBLIC_APP_URL}/success`,
-      failure_url: failure_url ?? `${process.env.NEXT_PUBLIC_APP_URL}/failed`,
+      success_url: application.success_url,
+      failure_url: application.failure_url,
       metadata,
       razorpay_order_id: order.id,
     });

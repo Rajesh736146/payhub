@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 
 import { getPaymentByOrderId, updatePaymentStatus } from "@/lib/payment";
+import { getApplication } from "@/lib/application";
+
+import { sendCallback } from "@/lib/callback";
 
 export async function POST(req: NextRequest) {
   try {
@@ -54,21 +57,63 @@ export async function POST(req: NextRequest) {
 
     // Idempotency: if already marked SUCCESS, just return the redirect
     if (payment.status === "SUCCESS") {
-      const successUrl = buildSuccessUrl(payment.success_url, {
-        payment_id: payment.id,
-        order_id: razorpay_order_id,
-        reference: payment.reference_id,
-      });
-      return NextResponse.json({ success: true, redirect_url: successUrl });
+
+        const application =
+            await getApplication(payment.application_name);
+
+        if (!application) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    message: "Application not found",
+                },
+                {
+                    status: 500,
+                }
+            );
+        }
+
+        return NextResponse.json({
+            success: true,
+            redirect_url: application.success_url,
+        });
+
+    }
+    const updatedPayment =
+    await updatePaymentStatus(
+        payment.id,
+        "SUCCESS",
+        razorpay_payment_id
+    );
+
+    const application = await getApplication(payment.application_name);
+
+    if (!application) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Application configuration not found",
+        },
+        {
+          status: 500,
+        }
+      );
     }
 
-    await updatePaymentStatus(payment.id, "SUCCESS", razorpay_payment_id);
+    if (application) {
+        const callbackSent = await sendCallback(
+          application.callback_url,
+          updatedPayment
+        );
 
-    const successUrl = buildSuccessUrl(payment.success_url, {
-      payment_id: payment.id,
-      order_id: razorpay_order_id,
-      reference: payment.reference_id,
-    });
+        if (!callbackSent) {
+          console.error(
+            `Callback failed for ${payment.application_name}`
+          );
+        }    
+      }
+
+    const successUrl = application.success_url;
 
     return NextResponse.json({ success: true, redirect_url: successUrl });
   } catch (error) {
